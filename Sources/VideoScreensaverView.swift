@@ -120,9 +120,13 @@ final class VideoScreensaverView: ScreenSaverView, PlaybackClient {
 
     override var isOpaque: Bool { true }
 
-    override var hasConfigureSheet: Bool { true }
+    override var hasConfigureSheet: Bool {
+        log.info("hasConfigureSheet queried")
+        return true
+    }
 
     override var configureSheet: NSWindow? {
+        log.info("configureSheet requested")
         configureSheetController.prepareForPresentation()
         return configureSheetController.window
     }

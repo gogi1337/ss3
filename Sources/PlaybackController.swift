@@ -48,7 +48,11 @@ final class PlaybackController: NSObject {
     }
 
     private(set) var state: State = .idle {
-        didSet { if state != oldValue { notifyClients() } }
+        didSet {
+            guard state != oldValue else { return }
+            log.info("State: \(self.state.name, privacy: .public)")
+            notifyClients()
+        }
     }
     private(set) var settings: SaverSettings
     private(set) var player: AVQueuePlayer?
@@ -146,6 +150,7 @@ final class PlaybackController: NSObject {
     private func start() {
         teardownPlayer()
         settings = store.load()
+        log.info("Settings loaded from \(self.store.lastSource, privacy: .public)")
         generation += 1
         let currentGeneration = generation
 

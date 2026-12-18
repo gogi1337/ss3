@@ -77,22 +77,74 @@ final class SettingsStore {
         static let scaling = "Scaling"
         static let muted = "Muted"
         static let quitHostWhenStopped = "QuitHostWhenStopped"
+        static let savedAt = "SavedAt"
     }
 
+    /// Overrides the location of the external settings file (test harness only).
+    static let externalSettingsFileEnvironmentKey = "VIDEOSCREENSAVER_EXTERNAL_SETTINGS_FILE"
+
     private let backend: SettingsBackend
+    /// `~/Library/Application Support/VideoScreensaver/Settings.plist`, written by
+    /// `Scripts/set-video.sh`. It exists because System Settings on macOS 26+ does
+    /// not always offer the Options… button for third-party screensavers, and
+    /// other processes cannot write into the screensaver host's sandbox container.
+    /// The sandboxed host can still read it (its sandbox allows read-only access
+    /// to the file system).
+    let externalSettingsURL: URL?
+
+    /// Where the most recent `load()` took its values from.
+    private(set) var lastSource = "defaults"
 
     init() {
-        if let path = ProcessInfo.processInfo.environment[Self.testSettingsFileEnvironmentKey], !path.isEmpty {
+        let environment = ProcessInfo.processInfo.environment
+        if let path = environment[Self.testSettingsFileEnvironmentKey], !path.isEmpty {
             backend = PlistFileBackend(url: URL(fileURLWithPath: path))
         } else if let defaults = ScreenSaverDefaults(forModuleWithName: Self.moduleName) {
             backend = UserDefaultsBackend(defaults: defaults)
         } else {
             backend = UserDefaultsBackend(defaults: .standard)
         }
+
+        if let path = environment[Self.externalSettingsFileEnvironmentKey], !path.isEmpty {
+            externalSettingsURL = URL(fileURLWithPath: path)
+        } else if environment[Self.testSettingsFileEnvironmentKey] != nil {
+            externalSettingsURL = nil  // tests must not pick up the user's real file
+        } else {
+            externalSettingsURL = Self.realHomeDirectory
+                .appendingPathComponent("Library/Application Support/VideoScreensaver/Settings.plist")
+        }
+    }
+
+    /// The user's real home folder. Inside the sandbox `NSHomeDirectory()` points
+    /// into the host's container instead.
+    static var realHomeDirectory: URL {
+        if let entry = getpwuid(getuid()), let directory = entry.pointee.pw_dir {
+            return URL(fileURLWithPath: String(cString: directory), isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
     }
 
     func load() -> SaverSettings {
-        let values = backend.read()
+        var values = backend.read()
+        lastSource = "ScreenSaverDefaults"
+
+        // The external file wins when it was written after the last Save in the
+        // Options sheet.
+        if let url = externalSettingsURL,
+           let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+           let data = try? Data(contentsOf: url),
+           let external = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] {
+            let savedAt = values[Key.savedAt] as? Date ?? .distantPast
+            if modified > savedAt {
+                if external[Key.videoPath] != nil {
+                    // A bookmark from the sheet would point at the old file.
+                    values.removeValue(forKey: Key.videoBookmark)
+                }
+                values.merge(external) { _, new in new }
+                lastSource = url.path
+            }
+        }
+
         let defaults = SaverSettings()
         var settings = SaverSettings()
         settings.videoPath = (values[Key.videoPath] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -112,6 +164,7 @@ final class SettingsStore {
             Key.scaling: settings.scaling.rawValue,
             Key.muted: settings.muted,
             Key.quitHostWhenStopped: settings.quitHostWhenStopped,
+            Key.savedAt: Date(),
         ]
         if let path = settings.videoPath { values[Key.videoPath] = path }
         if let bookmark = settings.videoBookmark { values[Key.videoBookmark] = bookmark }

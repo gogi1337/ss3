@@ -29,6 +29,8 @@ let workDirectory = URL(fileURLWithPath: NSTemporaryDirectory())
 try? FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
 let settingsFile = workDirectory.appendingPathComponent("settings.plist")
 setenv("VIDEOSCREENSAVER_SETTINGS_FILE", settingsFile.path, 1)
+let externalSettingsFile = workDirectory.appendingPathComponent("external-settings.plist")
+setenv("VIDEOSCREENSAVER_EXTERNAL_SETTINGS_FILE", externalSettingsFile.path, 1)
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
@@ -397,6 +399,31 @@ func runTests() {
         print("    (state after 5 s: \(saver.state); AVFoundation may conceal damaged frames)")
         check(settled && saver.state != "?", "does not crash or hang", saver.diagnostics)
         saver.close()
+    }
+
+    scenario("Command-line settings file (Scripts/set-video.sh) and the most-recent-save rule") {
+        var sheetValues = baseSettings(video: landscape, scaling: "fit")
+        sheetValues["SavedAt"] = Date().addingTimeInterval(-3600)
+        writeSettings(sheetValues)
+        let external: [String: Any] = ["VideoPath": portrait.path, "Scaling": "fill"]
+        try PropertyListSerialization.data(fromPropertyList: external, format: .xml, options: 0)
+            .write(to: externalSettingsFile)
+        let saver = SaverWindow(size: NSSize(width: 1200, height: 900))
+        saver.start()
+        check(waitUntil { saver.double("videoWidth") == 360 }, "newer external file selects its video",
+              saver.diagnostics)
+        check(saver.diagnostics["gravity"] as? String == AVLayerVideoGravity.resizeAspectFill.rawValue,
+              "and its scaling")
+        saver.close()
+
+        sheetValues["SavedAt"] = Date().addingTimeInterval(3600)  // a later Save in the sheet
+        writeSettings(sheetValues)
+        let again = SaverWindow(size: NSSize(width: 1200, height: 900))
+        again.start()
+        check(waitUntil { again.double("videoWidth") == 640 }, "a later Save in the sheet wins again",
+              again.diagnostics)
+        again.close()
+        try? fm.removeItem(at: externalSettingsFile)
     }
 
     scenario("Bookmarks follow a renamed video") {

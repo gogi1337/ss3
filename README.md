@@ -54,6 +54,7 @@ VideoScreensaver.xcodeproj       Xcode project (bundle target, wrapper extension
 Scripts/
   build.sh                       Build with swiftc/lipo/codesign
   install.sh / uninstall.sh      Install to / remove from ~/Library/Screen Savers
+  set-video.sh                   Choose the video from the command line (macOS 26+ fallback)
   test.sh                        Build the harness and run all tests
 Tools/
   SaverHost/                     Test harness: loads the .saver like the system does
@@ -119,6 +120,28 @@ System Settings › Screen Saver › VideoScreensaver › **Options…**
 | Quit the screensaver process when the screensaver ends | Workaround for a macOS 14+ bug (see below). On by default. |
 
 The preview in the sheet always loops and shows the scaling you selected.
+
+### Without the Options… button (macOS 26 and later)
+
+Since macOS 26, screensavers live under System Settings › Wallpaper. System Settings
+there doesn't always show, or open, the Options… button of third-party screensavers.
+Use the command-line script instead:
+
+```bash
+Scripts/set-video.sh ~/Movies/beach.mp4            # choose the video
+Scripts/set-video.sh ~/Movies/beach.mp4 --fill     # … and crop it to fill the screen
+Scripts/set-video.sh --no-loop --unmute            # change options only
+Scripts/set-video.sh --show                        # print the current settings
+Scripts/set-video.sh --clear                       # remove the command-line settings
+```
+
+The script writes `~/Library/Application Support/VideoScreensaver/Settings.plist`. The
+screensaver reads that file every time it starts. If you later click Save in the
+Options sheet, whichever was saved most recently wins.
+
+Keep the video in `~/Movies` or another non-protected folder. Here the video is opened
+by path, not chosen in an open panel, so macOS privacy protection may block files in
+Desktop, Documents, Downloads, iCloud Drive and external drives.
 
 ## How it works on modern macOS
 
